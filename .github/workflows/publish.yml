@@ -1,0 +1,31 @@
+name: Publish Albedo web
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+env:
+  REVISION: 28ec874e5da6b21b44806a7e37e30e850c894ee6
+  IMAGE: ghcr.io/devon-systems/albedo-web
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch pinned Albedo source
+        run: |
+          git init .
+          git fetch --depth=1 https://tangled.org/okami.mom/albedo "$REVISION"
+          git checkout --detach "$REVISION"
+      - name: Build static client and pairing bindings
+        run: |
+          docker build -f web/Containerfile -t "$IMAGE:$REVISION" \
+            --label org.opencontainers.image.source=https://github.com/devon-systems/albedo-docker \
+            --label org.opencontainers.image.revision="$REVISION" .
+      - name: Publish image
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$REVISION"
