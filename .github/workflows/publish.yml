@@ -2,30 +2,46 @@ name: Publish Albedo web
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
+concurrency:
+  group: publish-albedo-web
+  cancel-in-progress: false
 permissions:
   contents: read
   packages: write
 env:
-  REVISION: 5ab009b48af18fc25d36207bbe063d5b5385ffaf
+  UPSTREAM: https://tangled.org/okami.mom/albedo
   IMAGE: ghcr.io/alyraffauf/albedo-web
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch pinned Albedo source
+      - name: Resolve upstream main
+        id: source
         run: |
-          git init .
-          git fetch --depth=1 https://tangled.org/okami.mom/albedo "$REVISION"
-          git checkout --detach "$REVISION"
-      - name: Build static client and pairing bindings
-        run: |
-          docker build -f web/Containerfile -t "$IMAGE:$REVISION" \
-            --label org.opencontainers.image.source=https://github.com/alyraffauf/albedo-docker \
-            --label org.opencontainers.image.revision="$REVISION" .
-      - name: Publish image
+          revision=$(git ls-remote --exit-code "$UPSTREAM" refs/heads/main | cut -f1)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]] &&
+             docker buildx imagetools inspect "$IMAGE:$revision" --raw > "$RUNNER_TEMP/revision.json" &&
+             docker buildx imagetools inspect "$IMAGE:main" --raw > "$RUNNER_TEMP/main.json" &&
+             cmp -s "$RUNNER_TEMP/revision.json" "$RUNNER_TEMP/main.json"; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and publish the resolved revision
+        if: steps.source.outputs.published != 'true'
         env:
+          REVISION: ${{ steps.source.outputs.revision }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          git init .
+          git fetch --depth=1 "$UPSTREAM" "$REVISION"
+          git checkout --detach "$REVISION"
+          docker build -f web/Containerfile -t "$IMAGE:$REVISION" -t "$IMAGE:main" \
+            --label org.opencontainers.image.source=https://github.com/alyraffauf/albedo-docker \
+            --label org.opencontainers.image.revision="$REVISION" .
           echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE:$REVISION"
+          docker push "$IMAGE:main"
