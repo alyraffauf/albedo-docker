@@ -7,7 +7,7 @@ permissions:
   contents: read
   packages: write
 env:
-  REVISION: 28ec874e5da6b21b44806a7e37e30e850c894ee6
+  REVISION: deb34c31caeae3013ed3965b7d5efdd765312b2e
   IMAGE: ghcr.io/alyraffauf/albedo-web
 jobs:
   publish:
